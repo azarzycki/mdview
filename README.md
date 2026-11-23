@@ -57,6 +57,10 @@ cargo build --release
 ```
 
 The result is `target\release\mdview.exe`, a single file with nothing to install.
+
+GitHub Actions runs the same build on every push ([workflow](.github/workflows/build.yml)) and
+keeps `mdview.exe` as the run's artifact. Pushing a tag such as `v0.1.0` also publishes it as a
+release.
 Try it on [`examples/showcase.md`](examples/showcase.md).
 
 ## Licence
