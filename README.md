@@ -1,0 +1,66 @@
+# mdview
+
+A fast, small Markdown viewer for Windows. It renders the way GitHub and Claude do:
+GitHub Flavored Markdown with tables, task lists, alerts, footnotes, emoji, syntax-coloured
+code, math and mermaid diagrams, in light or dark to match the system.
+
+```
+mdview README.md
+```
+
+Or start it empty and drop a file on the window, or press <kbd>Ctrl</kbd>+<kbd>O</kbd>.
+The view refreshes when the file changes on disk, keeping your scroll position.
+
+## Why it is small and fast
+
+- The executable is under 2 MB. It uses the WebView2 runtime that ships with Windows 10 and 11
+  instead of bundling a browser.
+- Markdown is parsed in Rust by [comrak](https://github.com/kivikakk/comrak), a port of
+  GitHub's own parser, and the page arrives already rendered.
+- The heavy renderers are **not** in the executable. The page links to them and loads them
+  asynchronously, each one only when a document needs it, and the WebView caches them:
+
+  | Used for | Provider | Loaded when the document has |
+  | --- | --- | --- |
+  | Diagrams | [mermaid](https://mermaid.js.org) | a `mermaid` code block |
+  | Math | [KaTeX](https://katex.org) | `$...$`, `$$...$$` or a `math` code block |
+  | Code colours | [highlight.js](https://highlightjs.org) | a code block with a language |
+
+  They come from the jsDelivr CDN. Without a network connection the document still renders;
+  those blocks stay as plain text. To add a provider, see `PROVIDERS` in
+  [`assets/app.js`](assets/app.js).
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open a file |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Find in page |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Print or save as PDF |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> | Zoom |
+| <kbd>F5</kbd> | Reload |
+
+Links to other Markdown files open in the same window; web links open in your browser.
+
+## Safety
+
+Raw HTML in a document is rendered, as on GitHub, but it cannot run scripts: the page's
+content security policy admits only the viewer's own script. Documents can display local
+images and media, and no other local files.
+
+## Build
+
+Needs Rust (MSVC toolchain).
+
+```
+cargo build --release
+```
+
+The result is `target\release\mdview.exe`, a single file with nothing to install.
+Try it on [`examples/showcase.md`](examples/showcase.md).
+
+## Licence
+
+[MIT](LICENSE). The bundled stylesheet is
+[github-markdown-css](https://github.com/sindresorhus/github-markdown-css), also MIT
+(see [`assets/THIRD-PARTY.md`](assets/THIRD-PARTY.md)).

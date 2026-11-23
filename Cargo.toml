@@ -1,0 +1,24 @@
+[package]
+name = "mdview"
+version = "0.1.0"
+edition = "2024"
+description = "A fast, small Markdown viewer for Windows with GitHub-style rendering"
+license = "MIT"
+repository = "https://github.com/azarzycki/mdview"
+
+[dependencies]
+comrak = { version = "1.2.0", default-features = false, features = ["shortcodes"] }
+rfd = { version = "0.18.0", default-features = false }
+tao = { version = "0.37.3", default-features = false, features = ["rwh_06"] }
+wry = "0.57.3"
+
+# Small first; the Markdown parser is the one hot path, so it alone is built for speed.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.release.package.comrak]
+opt-level = 3
