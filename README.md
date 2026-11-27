@@ -26,15 +26,38 @@ The view refreshes when the file changes on disk, keeping your scroll position.
   | Math | [KaTeX](https://katex.org) | `$...$`, `$$...$$` or a `math` code block |
   | Code colours | [highlight.js](https://highlightjs.org) | a code block with a language |
 
-  They come from the jsDelivr CDN. Without a network connection the document still renders;
-  those blocks stay as plain text. To add a provider, see `PROVIDERS` in
-  [`assets/app.js`](assets/app.js).
+  | Editing | [Milkdown Crepe](https://milkdown.dev) | you switch to edit mode |
+
+  They come from the jsDelivr CDN (the editor from esm.sh). Without a network connection the
+  document still renders; those blocks stay as plain text and edit mode is unavailable. To add
+  a provider, see `PROVIDERS` in [`assets/app.js`](assets/app.js).
+
+## Editing
+
+mdview always opens in view mode. Press <kbd>Ctrl</kbd>+<kbd>E</kbd> or the **Edit** button
+to switch; the editor is downloaded at that moment, not before.
+
+You type Markdown and it turns into formatting as you go: `## ` starts a heading, `**bold**`
+becomes bold, `- ` starts a list, <code>```</code> a code block. What has been rendered stays
+rendered: a table is edited as a table, cell by cell, and never falls back to pipes and dashes.
+Type `/` on an empty line for a menu of blocks, including tables.
+
+<kbd>Ctrl</kbd>+<kbd>S</kbd> saves. Nothing is written until then; a dot on the button and in
+the title marks unsaved changes, and closing the window or opening another file asks first.
+Switching back to the view shows your edits, saved or not.
+
+Saving writes the document back as Markdown in the editor's own consistent style, so the first
+save of a hand-written file can reformat it without changing what it means: table columns are
+padded, bare links become `<https://...>`. Front matter, alerts, footnotes, math and raw HTML
+are kept. Raw HTML shows as its source text while editing.
 
 ## Keys
 
 | Key | Action |
 | --- | --- |
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open a file |
+| <kbd>Ctrl</kbd>+<kbd>E</kbd> | Switch between view and edit |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save (edit mode) |
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> | Find in page |
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | Print or save as PDF |
 | <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> | Zoom |

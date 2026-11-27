@@ -1,8 +1,8 @@
 //! mdview: a fast, small Markdown viewer for Windows.
 //!
 //! Markdown is parsed here with comrak (GitHub Flavored Markdown) and shown in the system
-//! WebView2. Diagrams, math and syntax colouring are not compiled in: the page fetches
-//! those renderers from a CDN the first time a document needs them (see `assets/app.js`).
+//! WebView2. Diagrams, math, syntax colouring and the editor are not compiled in: the page
+//! fetches them from a CDN the first time they are needed (see `assets/app.js`).
 
 #![windows_subsystem = "windows"]
 
@@ -14,12 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::window::{Theme, WindowBuilder};
+use tao::window::{Theme, Window, WindowBuilder};
 use wry::http::{Request, Response};
-use wry::{DragDropEvent, NewWindowResponse, WebContext, WebViewBuilder};
+use wry::{DragDropEvent, NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
 /// Where the page lives. wry maps the `mdview` scheme to this origin on Windows.
 const ORIGIN: &str = "http://mdview.localhost/";
@@ -34,20 +35,34 @@ enum UserEvent {
     Pick,
     /// A link was clicked in the page.
     Link(String),
+    /// The editor holds unsaved text (`Some`), or no longer does (`None`).
+    Draft(Option<String>),
+    /// Write the editor's text to the file.
+    Save(String),
+    /// Render the editor's text in the view without saving it.
+    Preview(String),
 }
 
-type Current = Arc<Mutex<Option<PathBuf>>>;
+#[derive(Default)]
+struct State {
+    /// The file being shown.
+    path: Option<PathBuf>,
+    /// Unsaved text from the editor, kept here so it can be saved when the window closes.
+    draft: Option<String>,
+}
+
+type Shared = Arc<Mutex<State>>;
 
 fn main() {
     let start = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
         .map(|p| std::path::absolute(&p).unwrap_or(p));
-    let current: Current = Arc::new(Mutex::new(start));
+    let state: Shared = Arc::new(Mutex::new(State { path: start, draft: None }));
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let window = WindowBuilder::new()
-        .with_title(title(current.lock().unwrap().as_deref()))
+        .with_title(title(&state.lock().unwrap()))
         .with_inner_size(LogicalSize::new(1040.0, 860.0))
         .build(&event_loop)
         .expect("window");
@@ -61,7 +76,7 @@ fn main() {
         .unwrap_or_else(std::env::temp_dir);
     let mut context = WebContext::new(Some(data_dir));
 
-    let for_protocol = current.clone();
+    let for_protocol = state.clone();
     let for_ipc = event_loop.create_proxy();
     let for_drop = event_loop.create_proxy();
     let webview = WebViewBuilder::new_with_web_context(&mut context)
@@ -71,10 +86,14 @@ fn main() {
         })
         .with_ipc_handler(move |request| {
             let message = request.body();
-            let event = match message.strip_prefix("open:") {
-                Some(url) => UserEvent::Link(url.to_owned()),
-                None if message == "pick" => UserEvent::Pick,
-                None => return,
+            let event = match message.split_once(':') {
+                Some(("open", url)) => UserEvent::Link(url.to_owned()),
+                Some(("draft", text)) => UserEvent::Draft(Some(text.to_owned())),
+                Some(("save", text)) => UserEvent::Save(text.to_owned()),
+                Some(("preview", text)) => UserEvent::Preview(text.to_owned()),
+                _ if message == "pick" => UserEvent::Pick,
+                _ if message == "clean" => UserEvent::Draft(None),
+                _ => return,
             };
             let _ = for_ipc.send_event(event);
         })
@@ -93,7 +112,7 @@ fn main() {
         .build(&window)
         .expect("WebView2 runtime");
 
-    watch(current.clone(), event_loop.create_proxy());
+    watch(state.clone(), event_loop.create_proxy());
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -101,14 +120,19 @@ fn main() {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => *control_flow = ControlFlow::Exit,
-            Event::UserEvent(UserEvent::Open(path)) => show(&window, &webview, &current, path),
+            } => {
+                if settle_draft(&window, &state) {
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::UserEvent(UserEvent::Open(path)) => show(&window, &webview, &state, path),
             Event::UserEvent(UserEvent::Changed) => {
-                let path = current.lock().unwrap().clone();
-                if let Some(text) = path.and_then(|p| render::read(&p).ok()) {
-                    let html = render::to_html(&text);
-                    let _ = webview
-                        .evaluate_script(&format!("mdviewUpdate({})", page::js_string(&html)));
+                let state = state.lock().unwrap();
+                // Unsaved edits win over a change on disk until they are saved or dropped.
+                if state.draft.is_none() {
+                    if let Some(text) = state.path.as_deref().and_then(|p| render::read(p).ok()) {
+                        update_view(&webview, &text);
+                    }
                 }
             }
             Event::UserEvent(UserEvent::Pick) => {
@@ -118,43 +142,137 @@ fn main() {
                     .add_filter("All files", &["*"])
                     .pick_file();
                 if let Some(path) = picked {
-                    show(&window, &webview, &current, path);
+                    show(&window, &webview, &state, path);
                 }
             }
             Event::UserEvent(UserEvent::Link(url)) => {
                 if let Some(path) = open_link(&url) {
-                    show(&window, &webview, &current, path);
+                    show(&window, &webview, &state, path);
                 }
             }
+            Event::UserEvent(UserEvent::Draft(draft)) => {
+                let mut state = state.lock().unwrap();
+                state.draft = draft;
+                window.set_title(&title(&state));
+            }
+            Event::UserEvent(UserEvent::Save(text)) => {
+                let saved = match save(&state, &text) {
+                    Ok(()) => true,
+                    Err(err) => {
+                        alert(&window, &format!("The file could not be saved.\n\n{err}"));
+                        false
+                    }
+                };
+                window.set_title(&title(&state.lock().unwrap()));
+                let _ = webview.evaluate_script(&format!("mdviewSaved({saved})"));
+            }
+            Event::UserEvent(UserEvent::Preview(text)) => update_view(&webview, &text),
             _ => {}
         }
     });
 }
 
 /// Switches the window to another file. The page is reloaded; `serve` renders the new file.
-fn show(
-    window: &tao::window::Window,
-    webview: &wry::WebView,
-    current: &Current,
-    path: PathBuf,
-) {
-    window.set_title(&title(Some(&path)));
-    *current.lock().unwrap() = Some(path);
+fn show(window: &Window, webview: &WebView, state: &Shared, path: PathBuf) {
+    if !settle_draft(window, state) {
+        return;
+    }
+    let mut state = state.lock().unwrap();
+    state.path = Some(path);
+    state.draft = None;
+    window.set_title(&title(&state));
     let _ = webview.load_url(ORIGIN);
 }
 
-fn title(path: Option<&Path>) -> String {
-    match path.and_then(Path::file_name) {
-        Some(name) => format!("{} - mdview", name.to_string_lossy()),
-        None => "mdview".into(),
+fn update_view(webview: &WebView, markdown: &str) {
+    let html = render::to_html(markdown);
+    let _ = webview.evaluate_script(&format!("mdviewUpdate({})", page::js_string(&html)));
+}
+
+/// Before the document goes away: offers to save unsaved edits.
+/// Returns false when the user cancels, or when saving failed.
+fn settle_draft(window: &Window, state: &Shared) -> bool {
+    let (draft, name) = {
+        let state = state.lock().unwrap();
+        (state.draft.clone(), file_name(&state))
+    };
+    let Some(draft) = draft else { return true };
+    let answer = MessageDialog::new()
+        .set_parent(window)
+        .set_level(MessageLevel::Warning)
+        .set_title("mdview")
+        .set_description(format!("Save changes to {name}?"))
+        .set_buttons(MessageButtons::YesNoCancel)
+        .show();
+    match answer {
+        MessageDialogResult::Yes => match save(state, &draft) {
+            Ok(()) => true,
+            Err(err) => {
+                alert(window, &format!("The file could not be saved.\n\n{err}"));
+                false
+            }
+        },
+        MessageDialogResult::No => {
+            state.lock().unwrap().draft = None;
+            true
+        }
+        _ => false,
     }
 }
 
-/// Answers requests from the page: `/` is the document, `/f/<path>` a local image it refers to.
-fn serve(current: &Current, request: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+fn alert(window: &Window, text: &str) {
+    MessageDialog::new()
+        .set_parent(window)
+        .set_level(MessageLevel::Error)
+        .set_title("mdview")
+        .set_description(text)
+        .show();
+}
+
+/// Writes the editor's text to the shown file, keeping the file's line endings and
+/// byte order mark, and forgets the draft.
+fn save(state: &Shared, text: &str) -> std::io::Result<()> {
+    let mut state = state.lock().unwrap();
+    let path = state.path.clone().ok_or(std::io::ErrorKind::NotFound)?;
+    let old = std::fs::read(&path).unwrap_or_default();
+    let mut text = text.replace("\r\n", "\n");
+    if old.windows(2).any(|w| w == b"\r\n") {
+        text = text.replace('\n', "\r\n");
+    }
+    let mut bytes = Vec::with_capacity(text.len() + 3);
+    if old.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+    }
+    bytes.extend_from_slice(text.as_bytes());
+    std::fs::write(&path, bytes)?;
+    state.draft = None;
+    Ok(())
+}
+
+fn file_name(state: &State) -> String {
+    state
+        .path
+        .as_deref()
+        .and_then(Path::file_name)
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn title(state: &State) -> String {
+    let name = file_name(state);
+    match (name.is_empty(), state.draft.is_some()) {
+        (true, _) => "mdview".into(),
+        (false, false) => format!("{name} - mdview"),
+        (false, true) => format!("\u{25CF} {name} - mdview"),
+    }
+}
+
+/// Answers requests from the page: `/` is the document, `/raw` its Markdown source for
+/// the editor, `/f/<path>` a local image it refers to.
+fn serve(state: &Shared, request: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let path = request.uri().path();
+    let file = state.lock().unwrap().path.clone();
     if path == "/" {
-        let file = current.lock().unwrap().clone();
         let body = match &file {
             Some(file) => match render::read(file) {
                 Ok(text) => render::to_html(&text),
@@ -168,7 +286,11 @@ fn serve(current: &Current, request: &Request<Vec<u8>>) -> Response<Cow<'static,
         let dir = file.as_deref().and_then(Path::parent);
         return respond(200, "text/html; charset=utf-8", page::build(&body, dir).into_bytes());
     }
-    if let Some(encoded) = path.strip_prefix("/f/") {
+    if path == "/raw" {
+        if let Some(text) = file.and_then(|f| render::read(&f).ok()) {
+            return respond(200, "text/plain; charset=utf-8", text.into_bytes());
+        }
+    } else if let Some(encoded) = path.strip_prefix("/f/") {
         let file = PathBuf::from(page::percent_decode(encoded).replace('/', "\\"));
         if let Some(mime) = media_type(&file) {
             if let Ok(bytes) = std::fs::read(&file) {
@@ -225,7 +347,7 @@ fn open_link(url: &str) -> Option<PathBuf> {
 
 /// Polls the shown file's timestamp and size; cheap, and it survives editors that save
 /// by replacing the file.
-fn watch(current: Current, proxy: tao::event_loop::EventLoopProxy<UserEvent>) {
+fn watch(state: Shared, proxy: tao::event_loop::EventLoopProxy<UserEvent>) {
     std::thread::spawn(move || {
         let stamp = |p: &Path| -> Option<(SystemTime, u64)> {
             let meta = std::fs::metadata(p).ok()?;
@@ -234,7 +356,7 @@ fn watch(current: Current, proxy: tao::event_loop::EventLoopProxy<UserEvent>) {
         let mut seen: Option<(PathBuf, Option<(SystemTime, u64)>)> = None;
         loop {
             std::thread::sleep(Duration::from_millis(300));
-            let Some(path) = current.lock().unwrap().clone() else {
+            let Some(path) = state.lock().unwrap().path.clone() else {
                 continue;
             };
             let now = stamp(&path);

@@ -25,7 +25,7 @@ pub fn build(body: &str, dir: Option<&Path>) -> String {
          style-src 'unsafe-inline' https://cdn.jsdelivr.net; \
          font-src https://cdn.jsdelivr.net data:; \
          img-src 'self' https: http: data:; media-src 'self' https: http:; \
-         connect-src https://cdn.jsdelivr.net; base-uri 'self'; form-action 'none'\">"
+         connect-src 'self' https://cdn.jsdelivr.net; base-uri 'self'; form-action 'none'\">"
     );
     if let Some(dir) = dir {
         let dir = dir.to_string_lossy().replace('\\', "/");
@@ -35,7 +35,12 @@ pub fn build(body: &str, dir: Option<&Path>) -> String {
     html.push_str(css);
     html.push_str("</style></head><body><article id=\"content\" class=\"markdown-body\">");
     html.push_str(body);
-    let _ = write!(html, "</article><script nonce=\"{nonce}\">");
+    html.push_str("</article>");
+    // Editing needs a file to save to; the editor itself is loaded by the page on demand.
+    if dir.is_some() {
+        html.push_str("<div id=\"editor\"></div><button id=\"toggle\" type=\"button\" title=\"Ctrl+E\">Edit</button>");
+    }
+    let _ = write!(html, "<script nonce=\"{nonce}\">");
     html.push_str(js);
     html.push_str("</script></body></html>");
     html
