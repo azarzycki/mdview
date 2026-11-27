@@ -11,13 +11,27 @@ use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mdview::install::{self, DLL_NAME, EXE_NAME};
+use mdview::install::{self, DLL_NAME, EXE_NAME, PowerToysPreview};
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 
 const FILES: [(&str, &[u8]); 2] = [
     (EXE_NAME, include_bytes!("../../target/release/mdview.exe")),
     (DLL_NAME, include_bytes!("../../target/release/mdview_preview.dll")),
 ];
+
+const INSTALLED: &str = "mdview is installed.\n\nIn Explorer, turn on the preview pane (Alt+P) and \
+    select a Markdown file.\n\nTo remove it, use \"Installed apps\" in Windows Settings.";
+
+/// PowerToys installed for this user re-registers its own Markdown preview at every
+/// start while that preview is switched on, so the user has to switch it off first.
+const POWERTOYS_HOLDS_PANE: &str = "mdview is installed, but PowerToys will take the preview pane \
+    back.\n\nPowerToys' own Markdown preview is switched on, and PowerToys restores it every time \
+    it starts. To use mdview in the preview pane:\n\n\
+    1. Open PowerToys Settings > File Explorer add-ons.\n\
+    2. Under Preview Pane, turn off Markdown.\n\
+    3. Run this setup once more.\n\n\
+    PowerToys Peek is separate: it always shows Markdown its own way. Press Enter in Peek to \
+    open the file in your default app.";
 
 fn main() {
     let quiet = std::env::args().any(|a| a == "--quiet");
@@ -37,15 +51,15 @@ fn main() {
             return;
         }
     }
+    // Looked at before installing, because installing replaces the entry it reads.
+    let powertoys = install::powertoys_markdown_preview();
     let result = install();
     if !quiet {
         let (level, text) = match &result {
-            Ok(()) => (
-                MessageLevel::Info,
-                "mdview is installed.\n\nIn Explorer, turn on the preview pane (Alt+P) and select \
-                 a Markdown file.\n\nTo remove it, use \"Installed apps\" in Windows Settings."
-                    .to_owned(),
-            ),
+            Ok(()) if powertoys == PowerToysPreview::PerUser => {
+                (MessageLevel::Warning, POWERTOYS_HOLDS_PANE.to_owned())
+            }
+            Ok(()) => (MessageLevel::Info, INSTALLED.to_owned()),
             Err(err) => (MessageLevel::Error, format!("mdview could not be installed.\n\n{err}")),
         };
         MessageDialog::new().set_title("mdview setup").set_level(level).set_description(text).show();

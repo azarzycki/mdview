@@ -191,6 +191,40 @@ fn stop_preview_host() {
         .status();
 }
 
+/// Whether PowerToys' own Markdown preview ("File Explorer add-ons") holds the preview
+/// pane for `.md` files, and how. Call it before `register`, which replaces the entry.
+///
+/// PowerToys checks its registration each time it starts and writes it again while its
+/// Markdown toggle is on. A per-user PowerToys writes to the same place as mdview, so
+/// it takes the pane back; a machine-wide one writes elsewhere and mdview's entry wins.
+pub fn powertoys_markdown_preview() -> PowerToysPreview {
+    /// Class id of PowerToys' Markdown preview handler.
+    const POWERTOYS_CLSID: &str = "{45769bcc-e8fd-42d0-947e-02beef77a1f5}";
+    let handler = format!(r"{CLASSES}\.md\shellex\{PREVIEW_HANDLER_CATEGORY}");
+    let holds = |root: &windows_registry::Key| {
+        root.open(&handler)
+            .and_then(|k| k.get_string(""))
+            .is_ok_and(|v| v.eq_ignore_ascii_case(POWERTOYS_CLSID))
+    };
+    if holds(CURRENT_USER) {
+        PowerToysPreview::PerUser
+    } else if holds(windows_registry::LOCAL_MACHINE) {
+        PowerToysPreview::MachineWide
+    } else {
+        PowerToysPreview::Absent
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerToysPreview {
+    /// Not registered for `.md`: not installed, or its Markdown preview is switched off.
+    Absent,
+    /// Registered for this user; PowerToys will write its entry over mdview's again.
+    PerUser,
+    /// Registered for all users; mdview's per-user entry takes precedence.
+    MachineWide,
+}
+
 /// True when mdview's files are registered as installed.
 pub fn is_installed() -> bool {
     CURRENT_USER.open(UNINSTALL).is_ok()
@@ -216,4 +250,17 @@ fn create_shortcut(target: &Path, shortcut: &Path) -> io::Result<()> {
 /// Tells Explorer that file type registrations changed, so it picks them up at once.
 fn notify_shell() {
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Run by hand (`cargo test -- --ignored`) with the registry prepared: prints what
+    /// this machine's registry says about PowerToys' Markdown preview.
+    #[test]
+    #[ignore]
+    fn report_powertoys_markdown_preview() {
+        println!("powertoys: {:?}", powertoys_markdown_preview());
+    }
 }

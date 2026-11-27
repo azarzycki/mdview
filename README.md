@@ -27,9 +27,33 @@ Settings; that takes the files and every registry entry away again. `mdview-setu
 installs without dialogs.
 
 The preview is a standard Windows preview handler (`mdview_preview.dll`), so it also shows up
-wherever Windows uses those, such as file-open dialogs with a preview pane. Windows itself has
-no "press Space to preview"; that key belongs to add-ons such as PowerToys Peek or QuickLook,
-which decide for themselves how to draw a file.
+wherever Windows uses those, such as file-open dialogs with a preview pane.
+
+### With PowerToys
+
+PowerToys has two separate Markdown previews, and they behave differently.
+
+**Preview pane** (File Explorer add-ons > Preview Pane > Markdown). PowerToys and mdview both
+want the pane for `.md` files, and only one can have it. While its Markdown toggle is on,
+PowerToys puts its own preview back every time it starts. To use mdview there:
+
+1. In PowerToys Settings > File Explorer add-ons, turn off **Markdown** under Preview Pane.
+2. Run `mdview-setup.exe` (again, if you had already installed: turning the toggle off removes
+   the entry both programs share).
+
+The setup tells you when this applies. A PowerToys that was installed for all users registers
+elsewhere, and mdview's preview simply takes precedence. Turning the PowerToys toggle back on
+gives the pane back to PowerToys.
+
+**Peek** (the <kbd>Space</kbd> or <kbd>Ctrl</kbd>+<kbd>Space</kbd> preview). Peek draws
+Markdown with its own built-in renderer and does not ask installed preview handlers about
+`.md` files; there is no setting for it (PowerToys 0.102). So Peek shows its own view, and
+mdview cannot replace it. Press <kbd>Enter</kbd> in Peek to open the file in your default
+app; make mdview that app (right-click a `.md` file > Open with > Choose another app > Always)
+and Space, Enter lands in mdview.
+
+Windows itself has no "press Space to preview"; that key belongs to Peek, QuickLook and
+similar add-ons.
 
 ## Why it is small and fast
 
