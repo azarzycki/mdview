@@ -6,7 +6,8 @@ use std::hash::{BuildHasher, Hasher};
 use std::path::Path;
 
 /// Builds the full page. `dir` is the document's folder, so relative images resolve.
-pub fn build(body: &str, dir: Option<&Path>) -> String {
+/// `editable` adds the switch to edit mode.
+pub fn build(body: &str, dir: Option<&Path>, editable: bool) -> String {
     let nonce = nonce();
     let css = concat!(
         include_str!("../assets/github-markdown.css"),
@@ -37,7 +38,7 @@ pub fn build(body: &str, dir: Option<&Path>) -> String {
     html.push_str(body);
     html.push_str("</article>");
     // Editing needs a file to save to; the editor itself is loaded by the page on demand.
-    if dir.is_some() {
+    if editable {
         html.push_str("<div id=\"editor\"></div><button id=\"toggle\" type=\"button\" title=\"Ctrl+E\">Edit</button>");
     }
     let _ = write!(html, "<script nonce=\"{nonce}\">");

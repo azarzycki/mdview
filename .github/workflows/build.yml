@@ -1,7 +1,8 @@
 name: build
 
-# Every push and pull request: test and build mdview.exe, kept as a workflow artifact.
-# A tag like v0.1.0: the same build, attached to a GitHub release for that tag.
+# Every push and pull request: test and build mdview.exe (the portable viewer) and
+# mdview-setup.exe (the installer, with the Explorer preview handler), kept as a workflow artifact.
+# A tag like v0.3.0: the same build, attached to a GitHub release for that tag.
 on:
   push:
     branches: [main]
@@ -34,23 +35,30 @@ jobs:
       - name: Test
         run: cargo test --locked
 
-      - name: Build
+      - name: Build viewer and preview handler
         run: cargo build --release --locked
 
-      - name: Checksum
+      # The installer carries the two files built above inside it.
+      - name: Build installer
+        run: cargo build --release --locked -p mdview-setup
+
+      - name: Checksums
         shell: bash
         run: |
           cd target/release
-          sha256sum mdview.exe > mdview.exe.sha256
-          cat mdview.exe.sha256
-          echo "mdview.exe: $(stat -c %s mdview.exe) bytes" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum mdview-setup.exe mdview.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          for f in mdview-setup.exe mdview.exe mdview_preview.dll; do
+            echo "$f: $(stat -c %s "$f") bytes" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - uses: actions/upload-artifact@v7
         with:
           name: mdview-windows-x64
           path: |
+            target/release/mdview-setup.exe
             target/release/mdview.exe
-            target/release/mdview.exe.sha256
+            target/release/SHA256SUMS.txt
           if-no-files-found: error
 
   release:
@@ -68,4 +76,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" mdview.exe mdview.exe.sha256 --repo "$GITHUB_REPOSITORY" --title "mdview $TAG" --generate-notes
+        run: gh release create "$TAG" mdview-setup.exe mdview.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "mdview $TAG" --generate-notes

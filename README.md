@@ -11,6 +11,26 @@ mdview README.md
 Or start it empty and drop a file on the window, or press <kbd>Ctrl</kbd>+<kbd>O</kbd>.
 The view refreshes when the file changes on disk, keeping your scroll position.
 
+## Install, and preview in Explorer
+
+`mdview.exe` runs as it is, from anywhere. `mdview-setup.exe` installs it for your account
+(no administrator rights) and adds:
+
+- a **preview of Markdown files in Explorer's preview pane**: turn the pane on with
+  <kbd>Alt</kbd>+<kbd>P</kbd> (Windows 11: View > Show > Preview pane) and select a `.md` file.
+  It is the same rendering as the viewer, read-only;
+- mdview in the Start menu and under "Open with" for `.md`, `.markdown`, `.mdown` and `.mkd`.
+  Your default app for these files is not changed.
+
+Files go to `%LOCALAPPDATA%\Programs\mdview`. Remove it from "Installed apps" in Windows
+Settings; that takes the files and every registry entry away again. `mdview-setup --quiet`
+installs without dialogs.
+
+The preview is a standard Windows preview handler (`mdview_preview.dll`), so it also shows up
+wherever Windows uses those, such as file-open dialogs with a preview pane. Windows itself has
+no "press Space to preview"; that key belongs to add-ons such as PowerToys Peek or QuickLook,
+which decide for themselves how to draw a file.
+
 ## Why it is small and fast
 
 - The executable is under 2 MB. It uses the WebView2 runtime that ships with Windows 10 and 11
@@ -79,11 +99,16 @@ Needs Rust (MSVC toolchain).
 cargo build --release
 ```
 
-The result is `target\release\mdview.exe`, a single file with nothing to install.
+The result is `target\release\mdview.exe`, a single file with nothing to install, and
+`mdview_preview.dll`, the preview handler. The installer embeds both, so it is built after them:
+
+```
+cargo build --release -p mdview-setup
+```
 
 GitHub Actions runs the same build on every push ([workflow](.github/workflows/build.yml)) and
-keeps `mdview.exe` as the run's artifact. Pushing a tag such as `v0.1.0` also publishes it as a
-release.
+keeps `mdview-setup.exe` and `mdview.exe` as the run's artifact. Pushing a tag such as `v0.3.0`
+also publishes them as a release.
 Try it on [`examples/showcase.md`](examples/showcase.md).
 
 ## Licence

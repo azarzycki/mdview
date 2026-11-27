@@ -1,0 +1,26 @@
+[package]
+name = "mdview_preview"
+version = "0.3.0"
+edition = "2024"
+description = "Explorer preview handler for Markdown files, part of mdview"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mdview = { path = ".." }
+raw-window-handle = "0.6"
+windows-core = "0.62"
+wry = "0.57.3"
+windows-registry = "0.100.0"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }

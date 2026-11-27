@@ -1,6 +1,6 @@
 [package]
 name = "mdview"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "A fast, small Markdown viewer for Windows with GitHub-style rendering"
 license = "MIT"
@@ -10,7 +10,15 @@ repository = "https://github.com/azarzycki/mdview"
 comrak = { version = "1.2.0", default-features = false, features = ["shortcodes"] }
 rfd = { version = "0.18.0", default-features = false }
 tao = { version = "0.37.3", default-features = false, features = ["rwh_06"] }
+windows-registry = "0.100.0"
 wry = "0.57.3"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+
+[workspace]
+members = [".", "preview", "setup"]
+# The installer embeds the other two, so it is built after them and on request only:
+#   cargo build --release && cargo build --release -p mdview-setup
+default-members = [".", "preview"]
 
 # Small first; the Markdown parser is the one hot path, so it alone is built for speed.
 [profile.release]

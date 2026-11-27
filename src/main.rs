@@ -6,14 +6,12 @@
 
 #![windows_subsystem = "windows"]
 
-mod page;
-mod render;
-
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use mdview::{MARKDOWN_EXTENSIONS, ORIGIN, document, install, page, render};
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
@@ -21,10 +19,6 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::{Theme, Window, WindowBuilder};
 use wry::http::{Request, Response};
 use wry::{DragDropEvent, NewWindowResponse, WebContext, WebView, WebViewBuilder};
-
-/// Where the page lives. wry maps the `mdview` scheme to this origin on Windows.
-const ORIGIN: &str = "http://mdview.localhost/";
-const MARKDOWN_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdown", "mkd", "txt"];
 
 enum UserEvent {
     /// Show this file.
@@ -54,6 +48,9 @@ struct State {
 type Shared = Arc<Mutex<State>>;
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--uninstall") {
+        return uninstall(std::env::args().any(|a| a == "--quiet"));
+    }
     let start = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
@@ -139,6 +136,7 @@ fn main() {
                 let picked = rfd::FileDialog::new()
                     .set_parent(&window)
                     .add_filter("Markdown", &MARKDOWN_EXTENSIONS)
+                    .add_filter("Text", &["txt"])
                     .add_filter("All files", &["*"])
                     .pick_file();
                 if let Some(path) = picked {
@@ -267,41 +265,10 @@ fn title(state: &State) -> String {
     }
 }
 
-/// Answers requests from the page: `/` is the document, `/raw` its Markdown source for
-/// the editor, `/f/<path>` a local image it refers to.
+/// Answers requests from the page (see `document::serve`).
 fn serve(state: &Shared, request: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
-    let path = request.uri().path();
     let file = state.lock().unwrap().path.clone();
-    if path == "/" {
-        let body = match &file {
-            Some(file) => match render::read(file) {
-                Ok(text) => render::to_html(&text),
-                Err(err) => render::to_html(&format!(
-                    "> [!CAUTION]\n> Cannot read `{}`: {err}",
-                    file.display()
-                )),
-            },
-            None => render::to_html(include_str!("../assets/welcome.md")),
-        };
-        let dir = file.as_deref().and_then(Path::parent);
-        return respond(200, "text/html; charset=utf-8", page::build(&body, dir).into_bytes());
-    }
-    if path == "/raw" {
-        if let Some(text) = file.and_then(|f| render::read(&f).ok()) {
-            return respond(200, "text/plain; charset=utf-8", text.into_bytes());
-        }
-    } else if let Some(encoded) = path.strip_prefix("/f/") {
-        let file = PathBuf::from(page::percent_decode(encoded).replace('/', "\\"));
-        if let Some(mime) = media_type(&file) {
-            if let Ok(bytes) = std::fs::read(&file) {
-                return respond(200, mime, bytes);
-            }
-        }
-    }
-    respond(404, "text/plain", Vec::new())
-}
-
-fn respond(status: u16, mime: &str, body: Vec<u8>) -> Response<Cow<'static, [u8]>> {
+    let (status, mime, body) = document::serve(file.as_deref(), request.uri().path(), true);
     Response::builder()
         .status(status)
         .header("Content-Type", mime)
@@ -310,22 +277,30 @@ fn respond(status: u16, mime: &str, body: Vec<u8>) -> Response<Cow<'static, [u8]
         .unwrap()
 }
 
-/// Only images and media are served from disk; a document cannot pull in anything else.
-fn media_type(path: &Path) -> Option<&'static str> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    Some(match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "svg" => "image/svg+xml",
-        "webp" => "image/webp",
-        "avif" => "image/avif",
-        "bmp" => "image/bmp",
-        "ico" => "image/x-icon",
-        "mp4" => "video/mp4",
-        "webm" => "video/webm",
-        _ => return None,
-    })
+/// `mdview --uninstall`, as run from Windows' list of installed apps.
+fn uninstall(quiet: bool) {
+    let ask = || {
+        MessageDialog::new()
+            .set_level(MessageLevel::Warning)
+            .set_title("mdview")
+            .set_description("Remove mdview and its Explorer preview for Markdown files?")
+            .set_buttons(MessageButtons::YesNo)
+            .show()
+            == MessageDialogResult::Yes
+    };
+    if !quiet && !ask() {
+        return;
+    }
+    let result = install::uninstall();
+    if !quiet {
+        let text = match result {
+            Ok(()) => "mdview has been removed.".to_owned(),
+            Err(err) => format!("mdview could not be removed completely.
+
+{err}"),
+        };
+        MessageDialog::new().set_title("mdview").set_description(text).show();
+    }
 }
 
 /// A clicked link: web addresses go to the default browser, links to other Markdown
@@ -333,9 +308,10 @@ fn media_type(path: &Path) -> Option<&'static str> {
 fn open_link(url: &str) -> Option<PathBuf> {
     if let Some(local) = url.strip_prefix(ORIGIN).and_then(|p| p.strip_prefix("f/")) {
         let local = local.split(['#', '?']).next().unwrap_or(local);
-        let path = PathBuf::from(page::percent_decode(local).replace('/', "\\"));
+        let path = document::local_path(local);
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-        return (MARKDOWN_EXTENSIONS.contains(&ext.as_str()) && path.is_file()).then_some(path);
+        let markdown = MARKDOWN_EXTENSIONS.contains(&ext.as_str()) || ext == "txt";
+        return (markdown && path.is_file()).then_some(path);
     }
     if ["http://", "https://", "mailto:"].iter().any(|s| url.starts_with(s)) {
         let _ = std::process::Command::new("rundll32")
