@@ -123,6 +123,8 @@ pub fn register(dir: &Path) -> io::Result<()> {
 
     create_shortcut(Path::new(&*exe), &shortcut_path()?)?;
     stop_preview_host();
+    // A mdview kept warm with no window open would hold the files.
+    crate::instance::send("quit");
     notify_shell();
     Ok(())
 }
@@ -168,6 +170,8 @@ pub fn uninstall() -> io::Result<()> {
         folders.push(profile.join(r"AppData\LocalLow\mdview"));
     }
     stop_preview_host();
+    // A mdview kept warm with no window open would hold the files.
+    crate::instance::send("quit");
     let mut script = String::from("ping -n 3 127.0.0.1 >nul");
     for folder in folders {
         script.push_str(&format!(" & rmdir /s /q \"{}\" 2>nul", folder.display()));

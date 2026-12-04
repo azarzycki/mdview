@@ -76,6 +76,58 @@ similar add-ons.
   document still renders; those blocks stay as plain text and edit mode is unavailable. To add
   a provider, see `PROVIDERS` in [`assets/app.js`](assets/app.js).
 
+### Fast to open
+
+Starting the web view is what takes time when a file opens: about half a second on an idle
+PC, several seconds on a busy one. mdview does not make you wait for it.
+
+**It draws the document itself, at once.** The window opens with the document already in
+it, drawn natively (Direct2D), and you can read and scroll while the web view starts behind
+it. The page loads there, out of sight.
+
+**Plain Markdown stays that way.** Headings, text, lists, task lists, tables, quotes, alerts,
+links and code blocks without a language need nothing a web page offers, so the native view
+is the view: there is no switch-over at all. Links work in it, and so do the wheel, the
+scroll bar and the keys.
+
+**The page takes over when it is needed**, at the place you are reading:
+
+- when the document has something only the page can show: a diagram, math, a code block
+  with a language to colour, an image, raw HTML, a footnote. Until the page is ready these
+  are boxes or plain text;
+- when you do something only the page can do: drag to select text, double-click,
+  right-click, press <kbd>Ctrl</kbd>+<kbd>E</kbd> or the Edit button, or another
+  <kbd>Ctrl</kbd> key such as find, copy, print or zoom. That first press or drag brings the
+  page; do it again to act on it.
+
+The hand-over waits until the page has drawn itself at that place, so you never look at an
+empty window. The two views are close, not identical: after a long scroll the text can land
+a few pixels off.
+
+### One process, a thread per window
+
+The first launch stays as the one mdview process; later launches hand their file to it and
+exit. That process keeps a hidden window ready, web view running, and shows the next file in
+it. Every window runs on a thread of its own, so nothing one window does, starting its web
+view above all, holds up scrolling, saving or opening in another.
+
+Opening another file inside a window (a link, <kbd>Ctrl</kbd>+<kbd>O</kbd>, a dropped file)
+reuses that window's web view the same way: the new document is drawn at once, and the page
+follows if it is needed.
+
+After the last window closes the process stays for two minutes, then exits. Nothing runs
+when you are not using mdview, and nothing starts with Windows.
+
+### Measuring startup
+
+`mdview --timing` turns on a startup log: from then on every launch appends one line to
+`%LOCALAPPDATA%\mdview\timing.log` with the milliseconds from process start to each step.
+Delete the file to turn it off. Lines say `cold` (this launch started the process), `warm`
+(it used the running process), `switch` (another file in the same window) or `spare` (how
+long preparing the next hidden window took). `native` is when the document was drawn,
+`painted` when the page behind it was ready, and then either `stays native` or `uncovered`,
+when the page took over.
+
 ## Editing
 
 mdview always opens in view mode. Press <kbd>Ctrl</kbd>+<kbd>E</kbd> or the **Edit** button

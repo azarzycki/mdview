@@ -2,6 +2,8 @@
 
 pub mod document;
 pub mod install;
+pub mod instance;
+pub mod native;
 pub mod page;
 pub mod render;
 

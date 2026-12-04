@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 
 use crate::{page, render};
 
+/// What a window shows when it has no file.
+pub const WELCOME: &str = include_str!("../assets/welcome.md");
+
 /// A response to the page: status, content type, body.
 pub type Reply = (u16, &'static str, Vec<u8>);
 
@@ -19,7 +22,7 @@ pub fn serve(file: Option<&Path>, request_path: &str, editable: bool) -> Reply {
                     file.display()
                 )),
             },
-            None => render::to_html(include_str!("../assets/welcome.md")),
+            None => render::to_html(WELCOME),
         };
         let dir = file.and_then(Path::parent);
         let html = page::build(&body, dir, editable && file.is_some());

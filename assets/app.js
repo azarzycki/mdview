@@ -364,4 +364,52 @@
 
   // A fresh page holds no edits; tell the host in case the last one did.
   window.ipc.postMessage('clean');
+
+  // Which load of the page this is: the host numbers them, and ignores word from old ones.
+  const serial = location.search.slice(1);
+
+  // The host shows the document drawn natively over this page, and the reader may have
+  // scrolled there. When the page is to take over, put the element that starts on source
+  // line `line` (or the nearest one before it) where they were reading: the point `part` of
+  // the way through it comes a quarter of the way down the window. Line 0: stay at the top.
+  // `edit` goes on to edit mode. The host uncovers the page when it hears `anchored`.
+  window.mdviewAnchor = (line, part, edit) => {
+    if (line) {
+      let best = null, bestLine = 0, leaf = false;
+      for (const el of document.querySelectorAll('.markdown-body [data-sourcepos]')) {
+        const at = parseInt(el.dataset.sourcepos, 10);
+        const isLeaf = /^(P|H[1-6]|PRE|TABLE|HR)$/.test(el.tagName);
+        if (at <= line && (at > bestLine || (at === bestLine && isLeaf && !leaf))) {
+          best = el; bestLine = at; leaf = isLeaf;
+        }
+      }
+      if (best) {
+        const box = best.getBoundingClientRect();
+        window.scrollTo({ top: window.scrollY + box.top + box.height * part - window.innerHeight / 4, behavior: 'instant' });
+      }
+    }
+    // Not before the scrolled page is on the screen. A frame is not started while the one
+    // before it waits to be drawn, so by the third the first is out. The timer is for a
+    // page that gets no frames.
+    let frames = 3, told = false;
+    const tell = () => {
+      if (told) return;
+      told = true;
+      window.ipc.postMessage('anchored:' + serial);
+      if (edit) setMode(true);
+    };
+    const frame = () => (--frames > 0 ? requestAnimationFrame(frame) : tell());
+    requestAnimationFrame(frame);
+    setTimeout(tell, 400);
+  };
+
+  // Report the first paint: the host waits for it to show the page, and times the launch
+  // (`mdview --timing`).
+  new PerformanceObserver((list, observer) => {
+    const paint = list.getEntriesByName('first-contentful-paint')[0];
+    if (!paint) return;
+    observer.disconnect();
+    const ready = performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd;
+    window.ipc.postMessage(`painted:${serial}:ready ${Math.round(ready)}, painted ${Math.round(paint.startTime)}`);
+  }).observe({ type: 'paint', buffered: true });
 })();

@@ -1148,19 +1148,20 @@ dependencies = [
 
 [[package]]
 name = "mdview"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "comrak",
  "rfd",
  "tao",
  "windows",
+ "windows-numerics",
  "windows-registry",
  "wry",
 ]
 
 [[package]]
 name = "mdview-setup"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "mdview",
  "rfd",
@@ -1168,7 +1169,7 @@ dependencies = [
 
 [[package]]
 name = "mdview_preview"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "mdview",
  "raw-window-handle",

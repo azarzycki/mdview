@@ -5,6 +5,11 @@ use std::path::Path;
 use comrak::Options;
 
 pub fn to_html(markdown: &str) -> String {
+    comrak::markdown_to_html(markdown, &options())
+}
+
+/// The Markdown dialect and HTML output, set to match GitHub.
+pub fn options() -> Options<'static> {
     let mut options = Options::default();
 
     let ext = &mut options.extension;
@@ -27,8 +32,11 @@ pub fn to_html(markdown: &str) -> String {
     render.github_pre_lang = true;
     render.gfm_quirks = true;
     render.tasklist_classes = true;
+    // Elements carry their source lines, so the page can be scrolled to where the native
+    // first paint was being read (see `native`).
+    render.sourcepos = true;
 
-    comrak::markdown_to_html(markdown, &options)
+    options
 }
 
 /// Reads a text file as UTF-8, accepting the UTF-16 files older Windows tools write.
@@ -61,11 +69,11 @@ mod tests {
         );
         assert!(html.contains("id=\"title\""), "{html}");
         assert!(html.contains("type=\"checkbox\""), "{html}");
-        assert!(html.contains("<table>"), "{html}");
-        assert!(html.contains("<del>gone</del>"), "{html}");
+        assert!(html.contains("<table data-sourcepos=\"5:1-"), "{html}");
+        assert!(html.contains(">gone</del>"), "{html}");
         assert!(html.contains('🎉'), "{html}");
         assert!(html.contains("markdown-alert-note"), "{html}");
         assert!(html.contains("data-math-style=\"inline\""), "{html}");
-        assert!(html.contains("<pre lang=\"mermaid\">"), "{html}");
+        assert!(html.contains("lang=\"mermaid\""), "{html}");
     }
 }
